@@ -139,12 +139,12 @@ func (r promRange) metrics() ([]Metric, error) {
 	for i, res := range r.Result {
 		var m Metric
 		for _, tv := range res.TVs {
-			f, err := strconv.ParseFloat(tv[1].(string), 64)
+			ts, f, err := parsePromSample(tv)
 			if err != nil {
-				return nil, fmt.Errorf("metric %v, unable to parse float64 from %s: %w", res, tv[1], err)
+				return nil, fmt.Errorf("metric %v: %w", res, err)
 			}
 			m.Values = append(m.Values, f)
-			m.Timestamps = append(m.Timestamps, int64(tv[0].(float64)))
+			m.Timestamps = append(m.Timestamps, ts)
 		}
 		if len(m.Values) < 1 || len(m.Timestamps) < 1 {
 			return nil, fmt.Errorf("metric %v contains no values", res)
@@ -161,14 +161,32 @@ func (r promRange) metrics() ([]Metric, error) {
 type promScalar [2]any
 
 func (r promScalar) metrics() ([]Metric, error) {
-	var m Metric
-	f, err := strconv.ParseFloat(r[1].(string), 64)
+	ts, f, err := parsePromSample(r)
 	if err != nil {
-		return nil, fmt.Errorf("metric %v, unable to parse float64 from %s: %w", r, r[1], err)
+		return nil, fmt.Errorf("scalar %v: %w", r, err)
 	}
-	m.Values = append(m.Values, f)
-	m.Timestamps = append(m.Timestamps, int64(r[0].(float64)))
+	m := Metric{
+		Timestamps: []int64{ts},
+		Values:     []float64{f},
+	}
 	return []Metric{m}, nil
+}
+
+// parsePromSample parses a [timestamp, "value"] pair from the Prometheus querying API response.
+func parsePromSample(tv [2]any) (int64, float64, error) {
+	ts, ok := tv[0].(float64)
+	if !ok {
+		return 0, 0, fmt.Errorf("timestamp %v must be a number; got %T", tv[0], tv[0])
+	}
+	s, ok := tv[1].(string)
+	if !ok {
+		return 0, 0, fmt.Errorf("value %v must be a string; got %T", tv[1], tv[1])
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("unable to parse float64 from %q: %w", s, err)
+	}
+	return int64(ts), f, nil
 }
 
 const (

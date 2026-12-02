@@ -1,7 +1,10 @@
 package datasource
 
 import (
+	"io"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
@@ -74,4 +77,30 @@ func TestPromInstant_UnmarshalNegative(t *testing.T) {
 	f(`[{"metric":{"__name__":"up"},"value":[1583780000,"foo"]}]`)
 	// non-numeric timestamp
 	f(`[{"metric":{"__name__":"up"},"value":["foo","42"]}]`)
+}
+
+func TestParsePrometheusResponse_Failure(t *testing.T) {
+	f := func(parse func(*http.Response) (Result, error), body string) {
+		t.Helper()
+		resp := &http.Response{Body: io.NopCloser(strings.NewReader(body))}
+		if _, err := parse(resp); err == nil {
+			t.Fatalf("expected to get an error for %s; got nil instead", body)
+		}
+	}
+
+	// scalar without a sample
+	f(parsePrometheusInstantResponse, `{"status":"success","data":{"resultType":"scalar","result":null}}`)
+	f(parsePrometheusInstantResponse, `{"status":"success","data":{"resultType":"scalar","result":[]}}`)
+	// scalar with a non-string value
+	f(parsePrometheusInstantResponse, `{"status":"success","data":{"resultType":"scalar","result":[1583780000,42]}}`)
+	// scalar with a non-numeric timestamp
+	f(parsePrometheusInstantResponse, `{"status":"success","data":{"resultType":"scalar","result":["1583780000","42"]}}`)
+
+	// matrix with an empty sample
+	f(parsePrometheusRangeResponse, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[[]]}]}}`)
+	// matrix with a null or non-string value
+	f(parsePrometheusRangeResponse, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[[1583780000,null]]}]}}`)
+	f(parsePrometheusRangeResponse, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[[1583780000,42]]}]}}`)
+	// matrix with a non-numeric timestamp
+	f(parsePrometheusRangeResponse, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[["1583780000","42"]]}]}}`)
 }
