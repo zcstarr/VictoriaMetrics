@@ -236,13 +236,17 @@ func (ar *AlertingRule) ToAPI() ApiRule {
 	return r
 }
 
-// GetAlerts returns active alerts of rule
+// GetAlerts returns copies of active alerts of rule.
+//
+// Copies are returned because the alerts are modified by rule evaluation
+// after alertsMu is released.
 func (ar *AlertingRule) GetAlerts() []*notifier.Alert {
 	ar.alertsMu.RLock()
 	defer ar.alertsMu.RUnlock()
 	var alerts []*notifier.Alert
 	for _, a := range ar.alerts {
-		alerts = append(alerts, a)
+		ac := *a
+		alerts = append(alerts, &ac)
 	}
 	return alerts
 }
