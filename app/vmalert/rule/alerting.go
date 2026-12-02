@@ -874,8 +874,10 @@ func (ar *AlertingRule) restore(ctx context.Context, q datasource.Querier, ts ti
 
 // alertsToSend walks through the current alerts of AlertingRule
 // and returns only those which should be sent to notifier.
-// Isn't concurrent safe.
 func (ar *AlertingRule) alertsToSend(resolveDuration, resendDelay time.Duration) []notifier.Alert {
+	ar.alertsMu.Lock()
+	defer ar.alertsMu.Unlock()
+
 	currentTime := time.Now()
 	needsSending := func(a *notifier.Alert) bool {
 		if a.State == notifier.StatePending {
