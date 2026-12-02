@@ -1508,3 +1508,43 @@ func TestAlertingRule_QueryTemplateInLabels(t *testing.T) {
 		t.Fatalf("expected 'suppress_for_mass_alert' label to be 'true' or 'false', got '%s'", suppressLabel)
 	}
 }
+
+func TestAlertingRule_ConcurrentAPIAccess(t *testing.T) {
+	fq := &datasource.FakeQuerier{}
+	fq.Add(metricWithValueAndLabels(t, 1, "instance", "foo"))
+	ar := &AlertingRule{
+		Name:        "TestConcurrentAPIAccess",
+		For:         time.Second,
+		Annotations: map[string]string{"value": "{{ $value }}"},
+		alerts:      make(map[uint64]*notifier.Alert),
+		q:           fq,
+		state:       &ruleState{entries: make([]StateEntry, 10)},
+	}
+
+	// Read alerts via API while the rule is evaluated and its alerts are sent,
+	// as HTTP handlers do concurrently with the group's evaluation loop.
+	// Run with -race to detect unsynchronized access to alerts.
+	stopCh := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-stopCh:
+				return
+			default:
+			}
+			_ = ar.AlertsToAPI()
+		}
+	})
+
+	ts := time.Now()
+	for range 100 {
+		ts = ts.Add(time.Second)
+		if _, err := ar.exec(context.Background(), ts, 0, nil); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		_ = ar.alertsToSend(time.Minute, 0)
+	}
+	close(stopCh)
+	wg.Wait()
+}
